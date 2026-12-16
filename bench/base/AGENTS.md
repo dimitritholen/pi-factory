@@ -1,0 +1,3 @@
+- Amounts are integers in cents. Only `src/money.js` turns them into text.
+- Errors for the user are thrown as `UserError` from `src/errors.js`; the CLI prints their message.
+- No runtime dependencies. Tests use `node:test`, one file per module in `test/`.
