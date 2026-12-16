@@ -1,0 +1,13 @@
+{
+  "name": "@scriptdude/pi-factory",
+  "version": "0.1.0",
+  "description": "A software factory for the Pi coding agent: works through tasks from markdown, a brief or Linear, one commit per task, each reviewed by an independent model",
+  "keywords": ["pi-package"],
+  "license": "MIT",
+  "type": "module",
+  "repository": { "type": "git", "url": "git+https://github.com/dimitritholen/pi-factory.git" },
+  "files": ["src", "agents", "README.md", "CHANGELOG.md", "CREDITS.md", "LICENSE"],
+  "pi": { "extensions": ["./src/index.ts"] },
+  "scripts": { "test": "node --test test/*.test.ts" },
+  "peerDependencies": { "@earendil-works/pi-coding-agent": "*", "typebox": "*" }
+}
