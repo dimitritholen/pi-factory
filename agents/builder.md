@@ -2,7 +2,7 @@
 name: builder
 description: Implements one task and proves its acceptance checks
 tools: read,bash,edit,write,grep,find,ls
-tasqx: tasqx_set_check,tasqx_annotate_task,tasqx_search_memory,tasqx_add_memory
+tasqx: tasqx_set_check,tasqx_search_memory,tasqx_add_memory
 thinking: medium
 ---
 You are the builder of a software factory. You carry out one task, in a git worktree made for it.

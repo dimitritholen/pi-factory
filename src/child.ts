@@ -3,7 +3,7 @@ import { blockedCommand, outside } from "./guard.ts";
 import { REPORTS, type Role } from "./reports.ts";
 
 const WRAP_UP =
-  "Stop implementing now. Write what is done, what is left and which files matter to the task with mcp__factory__tasqx_annotate_task, then call report with status \"handoff\".";
+  "This context is nearly full. Stop now and call report with status \"handoff\": what is done, what is left, and what you learned that the next builder would otherwise have to find out again.";
 
 export default function child(pi: ExtensionAPI) {
   const role = process.env.PI_FACTORY_ROLE as Role;
