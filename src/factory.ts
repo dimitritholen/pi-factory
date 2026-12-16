@@ -230,7 +230,7 @@ export class Factory {
           const same = family(result.model) === family(this.model("builder")) ? ", same model family as the builder" : "";
           review = `${depth} review by ${result.model}${same} (${why})`;
           const format = (finding: Finding) => `${finding.location}: ${finding.problem} (${finding.evidence})`;
-          const isBlocking = (finding: Finding) => finding.severity === "blocking" && finding.violates.trim() !== "";
+          const isBlocking = (finding: Finding) => finding.severity === "blocking" && finding.violates.trim() !== "" && finding.occurs !== "unusual input";
           problems = result.report.findings.filter(isBlocking).map((finding) => `${format(finding)} Violates: ${finding.violates}`);
           const minor = result.report.findings.filter((finding) => !isBlocking(finding)).map((finding) => `- ${format(finding)}`);
           if (minor.length > 0) await this.tasqx.annotate(task.short_id, `Review notes, not acted on:\n${minor.join("\n")}`);

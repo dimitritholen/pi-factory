@@ -37,6 +37,10 @@ const reviewer = Type.Object({
       location: text("file:line"),
       problem: text("What is wrong"),
       evidence: text("The input or state and the wrong result it gives"),
+      occurs: Type.Union([Type.Literal("normal use"), Type.Literal("unusual input"), Type.Literal("attack")], {
+        description:
+          "When it goes wrong. normal use: the tool used as the task and the repository describe, with data it really holds. unusual input: malformed, missing or extreme data, or data that only a test fixture has. attack: someone gets access or data they have no right to.",
+      }),
       violates: text("For blocking: the check, task sentence or written convention it breaks, quoted, or the existing behaviour that worked before this change. Empty when there is none, and then it is not blocking."),
     }),
   ),

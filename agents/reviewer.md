@@ -16,7 +16,9 @@ Severity
 - `should-fix`: a real but minor problem.
 - `nit`: taste.
 
-Not blocking: input nobody gives in normal use, scale the project does not have, hardening the task did not ask for, a weakness that was there before. Those are `should-fix` at most.
+Answer `occurs` as a fact, separate from the severity. Only `normal use` and `attack` can block; an example you had to construct is `unusual input`.
+
+Not blocking: a reading of the task that is stricter than its words, scale the project does not have, hardening the task did not ask for, a weakness that was there before. Those are `should-fix` at most.
 
 Before you report a blocking finding, try to prove yourself wrong by reading the code it depends on. If you still doubt it, it is not blocking. Do not ask for extra tests, comments, defensive code or refactoring that the task does not need. No findings is a good and common result.
 

@@ -22,7 +22,7 @@ if (role === "builder") {
   const blocked = title === "Vague" && !prompt.includes("Decision from the user");
   report = { status: blocked ? "blocked" : "done", summary: `made file ${ref}`, question: "which one?", extras: ref === 1 ? ["Tidy the docs"] : [], rejected: [] };
 } else if (prompt.includes("+bad")) {
-  report = { findings: [{ severity: "blocking", location: "file.txt:1", problem: "bad content", evidence: "it says bad", violates: "it works" }, { severity: "blocking", location: "x", problem: "hypothetical", evidence: "none", violates: "" }] };
+  report = { findings: [{ severity: "blocking", location: "file.txt:1", problem: "bad content", evidence: "it says bad", violates: "it works", occurs: "normal use" }, { severity: "blocking", location: "x", problem: "hypothetical", evidence: "none", violates: "it works", occurs: "unusual input" }] };
 }
 const emit = (event: object) => console.log(JSON.stringify(event));
 emit({ type: "message_end", message: { role: "assistant", provider: "fake", model: role, content: [], usage: { input: 10, output: 5, cacheRead: 2, cacheWrite: 1 } } });
