@@ -24,9 +24,9 @@ const scout = Type.Object({
 
 const builder = Type.Object({
   status: Type.Union([Type.Literal("done"), Type.Literal("blocked"), Type.Literal("handoff")]),
-  summary: text("What changed and why, or the state of the work for a handoff. Names files and symbols."),
+  summary: text("The commit message body: what changed and why, naming files and symbols. Not the checks, the test run or the state of the worktree. For a handoff: what is done and what is left."),
   question: Type.Optional(text("For blocked: the one decision or fact you need from the user")),
-  extras: Type.Array(text("Something worth doing that is outside this task, which you did not do")),
+  extras: Type.Array(text("A real problem or missing piece you found outside this task and left alone. Usually empty.")),
   rejected: Type.Array(text("A review finding you did not act on, with the evidence that it is wrong")),
 });
 
@@ -36,7 +36,8 @@ const reviewer = Type.Object({
       severity: Type.Union([Type.Literal("blocking"), Type.Literal("should-fix"), Type.Literal("nit")]),
       location: text("file:line"),
       problem: text("What is wrong"),
-      evidence: text("The input or state and the wrong result it gives, or the check or convention it breaks"),
+      evidence: text("The input or state and the wrong result it gives"),
+      violates: text("For blocking: the check, task sentence or written convention it breaks, quoted, or the existing behaviour that worked before this change. Empty when there is none, and then it is not blocking."),
     }),
   ),
 });

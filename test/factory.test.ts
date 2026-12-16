@@ -55,7 +55,7 @@ test("a run ships good work, fixes once, and escalates the rest", async () => {
 
   const shipped = git("log", "--format=%s", "factory/shop", "^main").split("\n");
   assert.deepEqual(shipped.sort(), ["Flawed (#2)", "Plain (#1)"]);
-  assert.equal(git("show", "factory/shop:file-2.txt"), "good");
+  assert.equal(git("show", "factory/shop:file-2.txt"), "good 2");
   assert.equal(git("rev-parse", "--abbrev-ref", "HEAD"), "main");
 
   const plain = await factory.tasqx.get(1) as any;
@@ -68,6 +68,7 @@ test("a run ships good work, fixes once, and escalates the rest", async () => {
   const hopeless = await factory.tasqx.get(3) as any;
   assert.ok(hopeless.tags.includes("factory-escalated"));
   assert.equal(hopeless.claimed_by, null);
+  assert.doesNotMatch(hopeless.annotations.at(-1).body, /hypothetical/);
   assert.equal(git("show", "task/3-hopeless:file-3.txt"), "bad");
   assert.ok(messages.some((text) => text.includes("#4 Vague needs you") && text.includes("which one?")));
 });
@@ -76,10 +77,27 @@ test("an answered escalation is picked up again", async () => {
   await factory.retry(4, "the first one");
   await factory.start();
   assert.equal((await factory.tasqx.get(4)).status, "done");
+  assert.match(readFileSync(log, "utf8"), /builder resumed/);
 });
 
-test("every builder result got a reviewer, with one fix round at most", () => {
+test("every builder result of the first runs got a reviewer, with one fix round at most", () => {
   const runs = readFileSync(log, "utf8").split("\n");
-  assert.equal(runs.filter((role) => role === "builder").length, 1 + 2 + 2 + 2);
+  assert.equal(runs.filter((role) => role.startsWith("builder")).length, 1 + 2 + 2 + 2);
   assert.equal(runs.filter((role) => role === "reviewer").length, 1 + 2 + 2 + 1);
+});
+
+test("parallel tasks that turn out to conflict both land", async () => {
+  rmSync(join(root, "tasks"), { recursive: true });
+  mkdirSync(join(root, "tasks"));
+  writeFileSync(join(root, "tasks/5.md"), task("Shared one", "Touches a.txt."));
+  writeFileSync(join(root, "tasks/6.md"), task("Shared two", "Touches b.txt."));
+  for (const name of ["a.txt", "b.txt"]) writeFileSync(join(root, name), "x\n");
+  git("checkout", "-q", "-b", "next", "factory/shop");
+  git("add", "a.txt", "b.txt");
+  git("commit", "-qm", "files");
+  await importTasks();
+  await factory.start();
+  assert.equal((await factory.tasqx.get(6)).status, "done");
+  assert.equal((await factory.tasqx.get(7)).status, "done");
+  assert.ok(messages.some((text) => text.includes("runs again on its own")));
 });

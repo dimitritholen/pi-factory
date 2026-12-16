@@ -1,8 +1,8 @@
 import { runAgent } from "./agents.ts";
 import type { Config } from "./config.ts";
 import { exec } from "./exec.ts";
-import { Repo } from "./git.ts";
-import { builderPrompt, plannerPrompt, reviewerPrompt, scoutPrompt } from "./prompts.ts";
+import { ConflictError, Repo } from "./git.ts";
+import { builderPrompt, decision, plannerPrompt, reviewerPrompt, scoutPrompt } from "./prompts.ts";
 import type { Report, Role } from "./reports.ts";
 import { reviewDepth } from "./risk.ts";
 import { syncSource } from "./sources/index.ts";
@@ -13,6 +13,8 @@ import { slug } from "./text.ts";
 const MAX_HANDOFFS = 3;
 const SMALL_REPO = 40;
 const NOTHING_LEFT = "no workable tasks left";
+
+type Finding = Report<"reviewer">["findings"][number];
 
 class Escalation extends Error {}
 
@@ -38,6 +40,7 @@ export class Factory {
   private readonly sessionModel: string;
   private readonly reporter: Reporter;
   private readonly running = new Map<number, Running>();
+  private readonly conflicted = new Set<number>();
   private readonly scouted = new Map<number, Report<"scout"> | null>();
   private abort = new AbortController();
   private loop: Promise<void> | null = null;
@@ -161,7 +164,7 @@ export class Factory {
       const entry: Running = { task, stage: "scouting", files: [], done: Promise.resolve() };
       let cwd = "";
       try {
-        cwd = await this.repo.addWorktree(`task-${task.short_id}`, branch);
+        cwd = await this.repo.addWorktree(`task-${task.short_id}`);
         if (!this.scouted.has(task.short_id)) this.scouted.set(task.short_id, await this.scout(task, cwd));
       } catch (error) {
         await this.escalate(task, branch, cwd, error as Error);
@@ -171,7 +174,6 @@ export class Factory {
       entry.files = scouted?.files.map((file) => file.path) ?? [];
       if (!this.independent(scouted)) {
         await this.repo.removeWorktree(cwd);
-        await this.repo.deleteBranch(branch);
         await this.tasqx.release(task.short_id);
         continue;
       }
@@ -190,9 +192,10 @@ export class Factory {
 
   private async scout(task: Task, cwd: string): Promise<Report<"scout"> | null> {
     const detail = await this.tasqx.get(task.short_id);
-    const text = `${detail.title}\n${detail.first_annotation?.body ?? ""}`;
+    const text = `${detail.title}\n${detail.first_annotation?.body.replace(/^Source: .*/, "") ?? ""}`;
+    const words = text.split(/[\s`"'(),:]+/).map((word) => word.replace(/[.;]+$/, ""));
     const tracked = await this.repo.trackedFiles();
-    const named = tracked.filter((file) => text.split(/[\s`"'(),:]+/).includes(file));
+    const named = tracked.filter((file) => words.includes(file));
     if (named.length > 0) return { files: named.map((path) => ({ path, why: "named in the task" })), notes: "" };
     if (this.config.mode === "fast" || (this.config.mode === "auto" && tracked.length <= SMALL_REPO)) return null;
     return (await this.agent("scout", scoutPrompt(await this.tasqx.brief(task.short_id)), cwd, { task: task.short_id })).report;
@@ -206,14 +209,13 @@ export class Factory {
     };
     try {
       await this.sync(task, "started", `Started by pi-factory as task #${task.short_id}.`);
+      const { resumed } = await this.repo.startBranch(cwd, branch);
       if (this.config.commands.setup) await this.command(this.config.commands.setup, cwd, "setup");
 
       let problems: string[] = [];
-      let rejected: string[] = [];
       let review = "";
       for (let round = 0; ; round++) {
-        const built = await this.build(task, cwd, problems, stage);
-        rejected = built.rejected;
+        const built = await this.build(task, cwd, problems, resumed && round === 0, stage);
         const diff = await this.repo.diff(cwd);
         if (diff.files.length === 0) throw new Escalation(`The builder changed nothing. It says: ${built.summary}`);
 
@@ -224,16 +226,17 @@ export class Factory {
           const model = this.model(depth === "light" ? "lightReviewer" : "reviewer");
           stage(`reviewing (${depth}: ${why})`);
           const detail = await this.tasqx.get(task.short_id);
-          const result = await this.agent("reviewer", reviewerPrompt(detail, diff, rejected), cwd, { task: task.short_id, model });
+          const result = await this.agent("reviewer", reviewerPrompt(detail, diff, problems, built.rejected), cwd, { task: task.short_id, model });
           const same = family(result.model) === family(this.model("builder")) ? ", same model family as the builder" : "";
           review = `${depth} review by ${result.model}${same} (${why})`;
-          const format = (finding: Report<"reviewer">["findings"][number]) => `${finding.location}: ${finding.problem} (${finding.evidence})`;
-          problems = result.report.findings.filter((finding) => finding.severity === "blocking").map(format);
-          const minor = result.report.findings.filter((finding) => finding.severity !== "blocking").map((finding) => `- ${finding.severity}: ${format(finding)}`);
+          const format = (finding: Finding) => `${finding.location}: ${finding.problem} (${finding.evidence})`;
+          const isBlocking = (finding: Finding) => finding.severity === "blocking" && finding.violates.trim() !== "";
+          problems = result.report.findings.filter(isBlocking).map((finding) => `${format(finding)} Violates: ${finding.violates}`);
+          const minor = result.report.findings.filter((finding) => !isBlocking(finding)).map((finding) => `- ${format(finding)}`);
           if (minor.length > 0) await this.tasqx.annotate(task.short_id, `Review notes, not acted on:\n${minor.join("\n")}`);
           if (problems.length > 0) {
             if (round < this.config.reviewRounds) continue;
-            const rebuttal = rejected.length > 0 ? `\n\nThe builder disputes:\n${rejected.map((item) => `- ${item}`).join("\n")}` : "";
+            const rebuttal = built.rejected.length > 0 ? `\n\nThe builder disputes:\n${built.rejected.map((item) => `- ${item}`).join("\n")}` : "";
             throw new Escalation(`Blocking findings remain after ${round} fix round(s), ${review}:\n${problems.map((item) => `- ${item}`).join("\n")}${rebuttal}`);
           }
         }
@@ -244,12 +247,22 @@ export class Factory {
         return;
       }
     } catch (error) {
-      await this.escalate(task, branch, cwd, error as Error);
+      if (error instanceof ConflictError && !this.conflicted.has(task.short_id)) await this.startOver(task, branch, cwd);
+      else await this.escalate(task, branch, cwd, error as Error);
     }
   }
 
-  private async build(task: Task, cwd: string, problems: string[], stage: (text: string) => void): Promise<Report<"builder">> {
-    let resume = false;
+  private async startOver(task: Task, branch: string, cwd: string): Promise<void> {
+    this.conflicted.add(task.short_id);
+    this.scouted.set(task.short_id, null);
+    await this.repo.removeWorktree(cwd);
+    await this.repo.deleteBranch(branch);
+    await this.tasqx.release(task.short_id);
+    this.reporter.message(`#${task.short_id} ${task.title} conflicts with a task that landed first; it runs again on its own.`);
+  }
+
+  private async build(task: Task, cwd: string, problems: string[], resumed: boolean, stage: (text: string) => void): Promise<Report<"builder">> {
+    let resume = resumed;
     let open = problems;
     let gateRetried = false;
     for (let handoffs = 0; ; ) {
@@ -342,7 +355,7 @@ export class Factory {
   async finalGate(): Promise<void> {
     const { final, setup } = this.config.commands;
     if (!final) throw new Error("commands.final is not configured");
-    const cwd = await this.repo.addWorktree("final", null);
+    const cwd = await this.repo.addWorktree("final");
     try {
       if (setup) await this.command(setup, cwd, "setup");
       const { code, stdout, stderr } = await exec("sh", ["-c", final], { cwd });
@@ -360,7 +373,7 @@ export class Factory {
   async retry(ref: number, guidance: string): Promise<void> {
     const { tags } = await this.tasqx.get(ref);
     for (const tag of [ESCALATED, SKIPPED]) if (tags.includes(tag)) await this.tasqx.untag(ref, tag);
-    if (guidance) await this.tasqx.annotate(ref, `Decision from the user: ${guidance}`);
+    if (guidance) await this.tasqx.annotate(ref, decision(guidance));
     this.escalations = Math.max(0, this.escalations - 1);
   }
 

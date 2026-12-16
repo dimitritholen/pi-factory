@@ -40,7 +40,7 @@ export default async function factoryExtension(pi: ExtensionAPI) {
   }
 
   const say = (text: string, ctx: ExtensionContext) => {
-    if (ctx.hasUI) pi.sendMessage({ customType: "factory", content: text, display: true });
+    if (ctx.hasUI) pi.sendMessage({ customType: "factory", content: text, display: true }, { triggerTurn: false });
     else console.log(text);
   };
 
@@ -76,7 +76,9 @@ export default async function factoryExtension(pi: ExtensionAPI) {
       if (!(await ctx.ui.confirm(`Start on ${plan.tasks.filter((task) => !task.closed).length} task(s)?`, overview))) return "Nothing imported.";
     }
     const { added, updated, closed } = await importPlan(current.tasqx, source, plan);
-    say(`Imported from ${source.id} ${target}: ${added} added, ${updated} updated, ${closed} closed.`, ctx);
+    const imported = `Imported from ${source.id} ${target}: ${added} added, ${updated} updated, ${closed} closed.`;
+    if (ctx.hasUI) return `${imported} ${await launch(current, ctx)}`;
+    say(imported, ctx);
     return launch(current, ctx);
   }
 

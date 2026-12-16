@@ -8,6 +8,8 @@ export interface Diff {
   lines: number;
 }
 
+export class ConflictError extends Error {}
+
 export class Repo {
   readonly root: string;
   readonly branch: string;
@@ -49,16 +51,23 @@ export class Repo {
     }
   }
 
-  async addWorktree(name: string, branch: string | null): Promise<string> {
+  async addWorktree(name: string): Promise<string> {
     const path = join(dirname(this.root), `${basename(this.root)}.factory`, name);
     await this.removeWorktree(path);
-    const target = branch ? ["-B", branch, path] : ["--detach", path];
-    await this.git(["worktree", "add", "--quiet", ...target, this.branch]);
+    await this.git(["worktree", "add", "--quiet", "--detach", path, this.branch]);
     for (const dir of this.link) {
       const source = join(this.root, dir);
       if (existsSync(source) && !existsSync(join(path, dir))) symlinkSync(source, join(path, dir));
     }
     return path;
+  }
+
+  async startBranch(cwd: string, branch: string): Promise<{ resumed: boolean }> {
+    const parked = await this.ok(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
+    const resumed = parked && (await this.ok(["cherry-pick", "--no-commit", branch], cwd));
+    if (parked && !resumed) await this.git(["reset", "--quiet", "--hard"], cwd);
+    await this.git(["checkout", "--quiet", "-B", branch], cwd);
+    return { resumed };
   }
 
   async removeWorktree(path: string): Promise<void> {
@@ -98,7 +107,7 @@ export class Repo {
     const run = async () => {
       if (!(await this.ok(["rebase", "--quiet", this.branch], cwd))) {
         await this.git(["rebase", "--abort"], cwd);
-        throw new Error(`${branch} conflicts with work that landed on ${this.branch} in the meantime`);
+        throw new ConflictError(`${branch} conflicts with work that landed on ${this.branch} in the meantime`);
       }
       await this.git(["fetch", "--quiet", ".", `${branch}:${this.branch}`]);
       return this.git(["rev-parse", this.branch]);

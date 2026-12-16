@@ -11,6 +11,8 @@ const TESTS: Record<Config["tests"], string> = {
 
 const MAX_PATCH = 120_000;
 
+const bullets = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
+
 function section(title: string, body: string): string {
   return body.trim() ? `\n\n# ${title}\n\n${body.trim()}` : "";
 }
@@ -34,7 +36,7 @@ export function builderPrompt(input: {
   const { task, brief, config, scouted, resume, problems } = input;
   const files = scouted?.files.map((file) => `- ${file.path}: ${file.why}`).join("\n") ?? "";
   let start = `Carry out task #${task.short_id}. Its checks are numbered in the brief; that number is the \`position\` for set_check, with \`ref\` ${task.short_id}.`;
-  if (resume) start += "\n\nThis task is in progress: its worktree holds uncommitted work (`git diff HEAD`). Continue from the last note in the brief.";
+  if (resume) start += "\n\nThis task is in progress: its worktree holds uncommitted work (`git diff HEAD`). Keep what is good and continue from the last notes in the brief; a decision from the user settles the point.";
   if (task.checks.length === 0) start += "\n\nThe task has no checks. State in your summary what you ran to prove it works.";
   return (
     start +
@@ -44,13 +46,17 @@ export function builderPrompt(input: {
     section(
       "Problems to solve",
       problems.length > 0
-        ? `The work is in the worktree already. Solve only these problems. Verify each one first: if a review finding is wrong, leave the code as it is and put the finding with your evidence in \`rejected\`.\n\n${problems.map((problem) => `- ${problem}`).join("\n")}`
+        ? `The work is in the worktree already. Solve only these problems. Verify each one first: if a review finding is wrong, leave the code as it is and put the finding with your evidence in \`rejected\`.\n\n${bullets(problems)}`
         : "",
     )
   );
 }
 
-export function reviewerPrompt(task: TaskDetail, diff: Diff, rejected: string[]): string {
+const DECISION = "Decision from the user: ";
+export const decision = (text: string) => DECISION + text;
+const decisions = (task: TaskDetail) => task.annotations.filter((note) => note.body.startsWith(DECISION)).map((note) => note.body.slice(DECISION.length));
+
+export function reviewerPrompt(task: TaskDetail, diff: Diff, earlier: string[], rejected: string[]): string {
   const checks = task.checks.map((check) => `- [${check.state}] ${check.body}\n  evidence: ${check.evidence ?? "none"}`).join("\n");
   const patch =
     diff.patch.length > MAX_PATCH
@@ -59,8 +65,14 @@ export function reviewerPrompt(task: TaskDetail, diff: Diff, rejected: string[])
   return (
     `Review this change for task #${task.short_id}: ${task.title}` +
     section("Task", task.first_annotation?.body ?? "") +
+    section("Decisions of the user; these settle the point", bullets(decisions(task))) +
     section("Acceptance checks, as marked by the builder", checks) +
-    section("Findings of an earlier round that the builder rejected; judge them on the evidence", rejected.map((item) => `- ${item}`).join("\n")) +
+    section(
+      "Second and last look",
+      earlier.length > 0
+        ? `You blocked this change before. The builder has answered. Blocking now is only: an earlier finding that is still true, or something the fix itself broke.\n\nEarlier findings:\n${bullets(earlier)}\n\nRejected by the builder, with evidence:\n${bullets(rejected) || "none"}`
+        : "",
+    ) +
     section("Diff", patch)
   );
 }
