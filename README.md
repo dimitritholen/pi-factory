@@ -1,3 +1,5 @@
+> **Archived.** Built in December 2026 as a software factory for the Pi coding agent: a fresh builder per task, review by another model, one commit per task. My own benchmark showed it took 1.2 to 3.6 times as long as plain Pi, which solved nearly everything too. The benchmark and research notes are the most useful part. No longer developed.
+
 # pi-factory
 
 A software factory for the [Pi](https://pi.dev) coding agent. Point it at markdown tasks, a brief or a Linear project. It works through them one by one: a builder with a fresh context per task, a review by another model, one commit per task.
@@ -13,8 +15,6 @@ It costs more than a plain Pi session: 1.2 to 3.6 times the time and up to 2.7 t
 ```sh
 pi install git:github.com/dimitritholen/pi-factory
 ```
-
-Or, once it is published on npm: `pi install npm:@scriptdude/pi-factory`.
 
 You need:
 
